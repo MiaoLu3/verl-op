@@ -3,7 +3,6 @@ import os
 from typing import Any
 
 from . import BaseAdapter, NormalizedRow, register_adapter
-from .swe_bench_runners import get_runner
 
 
 @register_adapter
@@ -42,15 +41,14 @@ class SweBenchAdapter(BaseAdapter):
         return rows
 
     def _normalize(self, r: dict) -> NormalizedRow:
-        repo = r["repo"]
-        version = r.get("version", "")
-        runner = get_runner(repo, version)
-        # Note: runner may be None for repos we haven't added yet - we DO NOT
-        # raise here (that would block dataset loading); we just leave test_runner=None
-        # and let MiniSweAgentLoop / reward surface a clear error at rollout time.
+        # ``version`` keys ``MAP_REPO_VERSION_TO_SPECS`` at scoring time. Repos
+        # missing from the upstream specs map will produce a 0.0 reward via
+        # ``has_specs(...) == False`` — surfaced as a one-time warning rather
+        # than a load-time error so dataset loading isn't blocked.
         return NormalizedRow(
             instance_id=r["instance_id"],
-            repo=repo,
+            repo=r["repo"],
+            version=str(r.get("version", "") or ""),
             problem_statement=r["problem_statement"],
             base_commit=r["base_commit"],
             image_uri=self._image_uri(r),
@@ -58,7 +56,7 @@ class SweBenchAdapter(BaseAdapter):
             fail_to_pass=self._list_or_json(r["FAIL_TO_PASS"]),
             pass_to_pass=self._list_or_json(r["PASS_TO_PASS"]),
             install_spec="",
-            test_runner=runner,
+            test_patch=r.get("test_patch", "") or "",
             raw=dict(r),
         )
 

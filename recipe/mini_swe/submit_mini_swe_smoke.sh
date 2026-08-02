@@ -33,7 +33,24 @@ echo "=============================================="
 # -- env activation ----------------------------------------------------------
 source ~/.bashrc
 source "$(conda info --base)/etc/profile.d/conda.sh"
-conda activate /scratch/m000069-pm05/miaolu/conda_env/verl-agent
+# Overridable via sbatch --export; verl-agent for Qwen2.5 / small Qwen3,
+# verl-agent-qwen3.5 for Qwen3.5 (needs newer vllm with qwen3_5 module).
+MSWE_CONDA_ENV=${MSWE_CONDA_ENV:-/scratch/m000069-pm05/miaolu/conda_env/verl-agent}
+conda activate "${MSWE_CONDA_ENV}"
+echo "Conda env:       ${MSWE_CONDA_ENV}"
+
+# tilelang JITs CUDA kernels (used by fla on Hopper to bypass the broken
+# Triton 3.4+ chunk_bwd_dqkwg backward) and shells out to ``nvcc``. Worker
+# nodes don't have nvcc on PATH by default. Use CUDA 12.9 toolkit because
+# tilelang's CUDA templates use FP8 E8M0 microscaling identifiers
+# (``__nv_fp8_e8m0``, ``__nv_cvt_e8m0_to_bf16raw``, ...) that were only
+# added in CUDA 12.8+ — the older 12.6 toolkit fails to compile them with
+# "identifier ... is undefined". The runtime is unaffected: torch is
+# built against cu12.6 but driver-side kernel loading just needs an
+# SM90-capable driver (565.57.01 on this cluster, plenty new).
+module load cuda12.9/toolkit/12.9.1 2>/dev/null || true
+echo "nvcc:            $(which nvcc 2>/dev/null || echo MISSING)"
+echo "CUDA_HOME:       ${CUDA_HOME:-unset}"
 
 UPSTREAM_VERL="/scratch/m000069-pm05/miaolu/verl"
 MINI_SWE_RECIPE="${UPSTREAM_VERL}/recipe/mini_swe"

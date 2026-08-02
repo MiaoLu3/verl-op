@@ -22,6 +22,15 @@ MICRO_BATCH_SIZE=${MICRO_BATCH_SIZE:-1}
 ROLLOUT_N=${ROLLOUT_N:-2}
 MSWE_MAX_TURNS=${MSWE_MAX_TURNS:-75}
 export MSWE_MAX_TURNS
+# Memory / sequence-length knobs. 0.5B fits comfortably at 16K/16K/32K; 8B
+# OOMs under those defaults because vLLM KV cache + FSDP actor grad weights
+# collide on 80 GB H100. Halving the budgets keeps 8B under the limit.
+MSWE_PROMPT_LEN=${MSWE_PROMPT_LEN:-8192}
+MSWE_RESP_LEN=${MSWE_RESP_LEN:-8192}
+MSWE_MAX_MODEL_LEN=${MSWE_MAX_MODEL_LEN:-16384}
+MSWE_GPU_MEM_UTIL=${MSWE_GPU_MEM_UTIL:-0.5}
+MSWE_N_GPUS=${MSWE_N_GPUS:-2}
+MSWE_TP_SIZE=${MSWE_TP_SIZE:-2}
 
 cd "${PROJECT_DIR}"
 
@@ -30,8 +39,8 @@ python3 -m verl.trainer.main_ppo \
     --config-name='mini_swe_grpo' \
     algorithm.adv_estimator=grpo \
     data.train_batch_size=${TRAIN_BATCH_SIZE} \
-    data.max_prompt_length=16384 \
-    data.max_response_length=16384 \
+    data.max_prompt_length=${MSWE_PROMPT_LEN} \
+    data.max_response_length=${MSWE_RESP_LEN} \
     data.filter_overlong_prompts=False \
     data.truncation=left \
     data.return_raw_chat=True \
@@ -51,11 +60,11 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.actor.fsdp_config.optimizer_offload=True \
     actor_rollout_ref.actor.use_torch_compile=False \
     actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=${MICRO_BATCH_SIZE} \
-    actor_rollout_ref.rollout.tensor_model_parallel_size=2 \
+    actor_rollout_ref.rollout.tensor_model_parallel_size=${MSWE_TP_SIZE} \
     actor_rollout_ref.rollout.name=vllm \
     actor_rollout_ref.rollout.mode=async \
-    actor_rollout_ref.rollout.gpu_memory_utilization=0.6 \
-    actor_rollout_ref.rollout.max_model_len=32768 \
+    actor_rollout_ref.rollout.gpu_memory_utilization=${MSWE_GPU_MEM_UTIL} \
+    actor_rollout_ref.rollout.max_model_len=${MSWE_MAX_MODEL_LEN} \
     actor_rollout_ref.rollout.n=${ROLLOUT_N} \
     actor_rollout_ref.rollout.enforce_eager=True \
     actor_rollout_ref.rollout.free_cache_engine=True \
@@ -75,7 +84,7 @@ python3 -m verl.trainer.main_ppo \
     trainer.logger='["console"]' \
     trainer.project_name='verl_agent_mini_swe' \
     trainer.experiment_name='mini_swe_smoke' \
-    trainer.n_gpus_per_node=2 \
+    trainer.n_gpus_per_node=${MSWE_N_GPUS} \
     trainer.nnodes=1 \
     trainer.save_freq=-1 \
     trainer.test_freq=-1 \

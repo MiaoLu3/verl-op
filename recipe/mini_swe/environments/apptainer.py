@@ -150,28 +150,37 @@ class ApptainerEnvironment:
             full_command,
         ]
 
+        # Merge stderr into stdout at the kernel level so the captured stream
+        # preserves the actual interleave order between the two. Capturing
+        # them separately and concatenating after-the-fact (the prior
+        # implementation) silently mis-orders output for any process that
+        # writes test results to stderr (django's runtests.py via
+        # ``unittest.TextTestRunner`` is the canonical case): setup printed
+        # to stdout sandwiched the START / END markers, while test result
+        # lines went to stderr and ended up appended *after* the END marker
+        # in the merged buffer, so :func:`_slice_test_output` clipped them
+        # off entirely. ``stderr=subprocess.STDOUT`` fixes that by writing
+        # both streams to a single pipe FD in real time.
         try:
             proc = subprocess.run(
                 argv,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 timeout=timeout,
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
-            # Assemble whatever partial output we may have captured before the
-            # timeout fired.
-            partial_stdout = exc.stdout.decode("utf-8", errors="replace") if exc.stdout else ""
-            partial_stderr = exc.stderr.decode("utf-8", errors="replace") if exc.stderr else ""
-            combined = partial_stdout + partial_stderr
+            partial = exc.stdout.decode("utf-8", errors="replace") if exc.stdout else ""
             return {
-                "output": f"{combined}<TimeoutExpired {timeout}s>",
+                "output": f"{partial}<TimeoutExpired {timeout}s>",
                 "returncode": 124,
             }
 
-        stdout = proc.stdout.decode("utf-8", errors="replace") if proc.stdout else ""
-        stderr = proc.stderr.decode("utf-8", errors="replace") if proc.stderr else ""
+        # ``stderr`` is redirected into ``stdout`` above, so ``proc.stderr``
+        # is always ``None`` here.
+        output = proc.stdout.decode("utf-8", errors="replace") if proc.stdout else ""
         return {
-            "output": stdout + stderr,
+            "output": output,
             "returncode": int(proc.returncode),
         }
 

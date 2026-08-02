@@ -1,12 +1,13 @@
 import os
-from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from dataclasses import dataclass
+from typing import ClassVar
 
 
 @dataclass
 class NormalizedRow:
     instance_id: str
     repo: str
+    version: str  # repo version, e.g. "3.0" — keys MAP_REPO_VERSION_TO_SPECS
     problem_statement: str
     base_commit: str
     image_uri: str  # "docker://..."
@@ -14,7 +15,7 @@ class NormalizedRow:
     fail_to_pass: list[str]
     pass_to_pass: list[str]
     install_spec: str = ""  # shell snippet, may be empty
-    test_runner: Any = None  # TestRunnerSpec instance (see swe_bench_runners.py)
+    test_patch: str = ""  # gold test_patch from the dataset; applied during scoring
     raw: dict | None = None  # original HF row for debugging
 
 
@@ -69,3 +70,22 @@ def register_adapter(cls: type[BaseAdapter]) -> type[BaseAdapter]:
         raise ValueError(f"{cls.__name__} missing `name` class attribute")
     DATASET_ADAPTERS[cls.name] = cls
     return cls
+
+
+# Side-effect imports so adapters self-register when ``dataset_adapters`` is
+# imported. Each submodule is wrapped in try/except so a single broken adapter
+# doesn't knock out the registry.
+def _bootstrap_registry() -> None:
+    for mod in ("swe_bench", "swe_gym"):
+        try:
+            __import__(f"{__name__}.{mod}")
+        except Exception as exc:  # pragma: no cover
+            import warnings
+
+            warnings.warn(
+                f"recipe.mini_swe.dataset_adapters.{mod} failed to import: {exc}",
+                RuntimeWarning,
+            )
+
+
+_bootstrap_registry()

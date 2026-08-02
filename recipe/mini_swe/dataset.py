@@ -24,20 +24,13 @@ a ``BaseAdapter`` instance. Each row is a normalized SWE-bench instance:
   to the loop via kwargs and also surfaces it on the output for logging,
   but our loop doesn't use the dataset's text.
 * ``extra_info`` - per-sample fields consumed by
-  :meth:`MiniSweAgentLoop.run` (instance_id, repo, base_commit, sif_path,
-  fail_to_pass, pass_to_pass, install_spec, problem_statement,
-  test_runner, index).
+  :meth:`MiniSweAgentLoop.run` (instance_id, repo, version, base_commit,
+  sif_path, fail_to_pass, pass_to_pass, install_spec, problem_statement,
+  test_patch, index). ``repo`` and ``version`` together key into upstream
+  ``MAP_REPO_VERSION_TO_SPECS`` at scoring time (see
+  :mod:`recipe.mini_swe.dataset_adapters.swe_bench_runners`).
 * ``agent_name`` == ``"mini_swe"`` - routes to the registered
   ``MiniSweAgentLoop`` in ``configs/agent_loops.yaml``.
-
-Design note on ``extra_info.test_runner``:
-  :class:`~recipe.mini_swe.dataset_adapters.swe_bench_runners.TestRunnerSpec`
-  is a plain dataclass and pickles fine, but verl's agent-loop worker shuttles
-  the non_tensor_batch through Ray's object store and across process
-  boundaries. To keep the row JSON-safe (and so it survives ``repr`` / logging
-  round-trips without requiring callers to re-import ``TestRunnerSpec``) we
-  serialize the spec to a plain dict here, and :meth:`MiniSweAgentLoop.run`
-  rehydrates it via ``TestRunnerSpec(**runner_dict)`` at rollout time.
 """
 from __future__ import annotations
 
@@ -56,23 +49,6 @@ from recipe.mini_swe.dataset_adapters import DATASET_ADAPTERS, NormalizedRow
 # populates ``DATASET_ADAPTERS`` with ``swe_bench_lite`` /
 # ``swe_bench_verified`` / ``swe_bench_full``. Side-effect import only.
 from recipe.mini_swe.dataset_adapters import swe_bench  # noqa: F401
-
-
-def _runner_to_dict(runner: Any) -> Optional[dict]:
-    """Serialize a :class:`TestRunnerSpec` (or ``None``) to a plain dict.
-
-    Kept tolerant of missing attributes so older pre-M5 TestRunnerSpec
-    instances (without ``normalize_test_ids``) don't crash the dataset.
-    """
-    if runner is None:
-        return None
-    return {
-        "shell_cmd_template": runner.shell_cmd_template,
-        "test_id_separator": runner.test_id_separator,
-        "pre_cmd": runner.pre_cmd,
-        "outcome_parser": runner.outcome_parser,
-        "normalize_test_ids": getattr(runner, "normalize_test_ids", False),
-    }
 
 
 class SweBenchDataset(Dataset):
@@ -105,7 +81,7 @@ class SweBenchDataset(Dataset):
         config: Any = None,
         tokenizer: Any = None,
         processor: Any = None,
-        dataset_name: str = "swe_bench_lite",
+        dataset_name: Optional[str] = None,
         split: Optional[str] = None,
         sif_cache_dir: Optional[str] = None,
         instance_ids: Optional[list[str]] = None,
@@ -115,6 +91,9 @@ class SweBenchDataset(Dataset):
         **adapter_kwargs,
     ) -> None:
         _ = data_files  # unused; accepted for API compat
+        # Resolution order: explicit kwarg → MSWE_DATASET_NAME env → default.
+        if dataset_name is None:
+            dataset_name = os.environ.get("MSWE_DATASET_NAME", "swe_bench_lite")
         if dataset_name not in DATASET_ADAPTERS:
             raise KeyError(
                 f"Unknown dataset_name={dataset_name!r}; "
@@ -144,7 +123,6 @@ class SweBenchDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
         r = self.rows[idx]
-        runner_dict = _runner_to_dict(r.test_runner)
         return {
             "raw_prompt": np.array(
                 [
@@ -158,13 +136,14 @@ class SweBenchDataset(Dataset):
             "extra_info": {
                 "instance_id": r.instance_id,
                 "repo": r.repo,
+                "version": r.version,
                 "problem_statement": r.problem_statement,
                 "base_commit": r.base_commit,
                 "sif_path": r.sif_path,
                 "fail_to_pass": list(r.fail_to_pass),
                 "pass_to_pass": list(r.pass_to_pass),
                 "install_spec": r.install_spec,
-                "test_runner": runner_dict,
+                "test_patch": r.test_patch,
                 "index": int(idx),
             },
             "agent_name": "mini_swe",

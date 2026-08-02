@@ -343,16 +343,20 @@ class MiniSweAgentLoop(AgentLoopBase):
     Required per-sample fields (``kwargs["extra_info"]``):
 
     * ``instance_id`` : str — SWE-bench instance id (used for log filenames).
-    * ``repo`` : str — e.g. ``django/django``.
+    * ``repo`` : str — e.g. ``django/django``. Routed to upstream
+      ``MAP_REPO_TO_PARSER`` and ``MAP_REPO_VERSION_TO_SPECS`` at scoring.
+    * ``version`` : str — repo version (e.g. ``"3.0"``); the second key of
+      ``MAP_REPO_VERSION_TO_SPECS``. May be empty for instances whose repo
+      isn't in the upstream specs map; reward is 0.0 in that case.
     * ``problem_statement`` : str — task text surfaced to the model.
     * ``base_commit`` : str — commit to ``git reset --hard`` before rollout.
     * ``sif_path`` : str — absolute path to the apptainer SIF image.
     * ``install_spec`` : str — shell snippet to run after reset (optional).
     * ``fail_to_pass`` : list[str] — F2P test ids for scoring.
     * ``pass_to_pass`` : list[str] — P2P test ids for scoring.
-    * ``test_runner`` : :class:`~recipe.mini_swe.dataset_adapters.swe_bench_runners.TestRunnerSpec`
-       — how to run the tests for this repo/version (can be ``None`` in which
-       case ``score_patch`` returns 0.0).
+    * ``test_patch`` : str — gold test_patch from the dataset, applied between
+       model_patch and tests so F2P added by test_patch are visible. May be
+       empty for instances whose F2P already exists at base_commit.
 
     Optional ``__init__`` kwargs (supplied by the YAML registry in M5):
 
@@ -413,17 +417,8 @@ class MiniSweAgentLoop(AgentLoopBase):
         install_spec: str = str(extra_info.get("install_spec", "") or "")
         fail_to_pass: list[str] = list(extra_info.get("fail_to_pass", []) or [])
         pass_to_pass: list[str] = list(extra_info.get("pass_to_pass", []) or [])
-        test_runner = extra_info.get("test_runner", None)
-        # Dataset serializes test_runner as a plain dict for JSON/pickle
-        # safety across verl's non_tensor_batch (see
-        # ``recipe/mini_swe/dataset.py``). Rehydrate here so downstream
-        # ``score_patch(..., runner)`` still receives a TestRunnerSpec. A
-        # pre-constructed TestRunnerSpec instance (e.g. supplied by tests)
-        # is left unchanged.
-        if isinstance(test_runner, dict):
-            from .dataset_adapters.swe_bench_runners import TestRunnerSpec
-
-            test_runner = TestRunnerSpec(**test_runner)
+        version: str = str(extra_info.get("version", "") or "")
+        test_patch: str = str(extra_info.get("test_patch", "") or "")
 
         if not sif_path:
             raise ValueError(
@@ -540,6 +535,8 @@ class MiniSweAgentLoop(AgentLoopBase):
                             "outputs": [],
                             "returncodes": [],
                             "final": submission,
+                            "n_tokens_assistant": len(assistant_ids),
+                            "n_tokens_obs": 0,
                         }
                     )
                     break
@@ -572,6 +569,18 @@ class MiniSweAgentLoop(AgentLoopBase):
                         "actions": [r["command"] for r in cmd_results],
                         "outputs": [r["output"] for r in cmd_results],
                         "returncodes": [r["returncode"] for r in cmd_results],
+                        # The exact user-role message fed back to the model in
+                        # the next generate() call. For viewer reconstruction.
+                        "obs_text": obs_text,
+                        # Token counts in the model's tokenizer. Written here
+                        # because the viewer shouldn't need to re-tokenize at
+                        # display time.
+                        "n_tokens_assistant": len(assistant_ids),
+                        # obs_ids is assigned right after this block; at the
+                        # moment of record creation we don't have it yet, so
+                        # defer populating ``n_tokens_obs`` by name-reference
+                        # fixup below.
+                        "n_tokens_obs": None,
                     }
                 )
 
@@ -585,6 +594,9 @@ class MiniSweAgentLoop(AgentLoopBase):
                 response_mask += [0] * len(obs_ids)
                 if response_logprobs is not None:
                     response_logprobs += [0.0] * len(obs_ids)
+                # Fix up the just-appended turn record with the obs token count.
+                if trajectory_turns and trajectory_turns[-1].get("n_tokens_obs") is None:
+                    trajectory_turns[-1]["n_tokens_obs"] = len(obs_ids)
 
                 # Length guard: if we've exhausted the full rollout window
                 # (prompt + response), stop. After this point further generate
@@ -606,7 +618,9 @@ class MiniSweAgentLoop(AgentLoopBase):
                         base_commit,
                         fail_to_pass,
                         pass_to_pass,
-                        test_runner,
+                        repo,
+                        version,
+                        test_patch=test_patch,
                     ),
                 )
             else:
@@ -649,6 +663,8 @@ class MiniSweAgentLoop(AgentLoopBase):
             self._dump_trajectory(
                 instance_id=instance_id,
                 request_id=request_id,
+                initial_messages=messages,
+                n_tokens_initial=len(initial_ids),
                 turns=trajectory_turns,
                 exit_status=exit_status,
                 reward_score=float(reward_score),
@@ -681,6 +697,8 @@ class MiniSweAgentLoop(AgentLoopBase):
         *,
         instance_id: str,
         request_id: str,
+        initial_messages: Optional[list[dict]] = None,
+        n_tokens_initial: Optional[int] = None,
         turns: list[dict],
         exit_status: str,
         reward_score: float,
@@ -688,8 +706,14 @@ class MiniSweAgentLoop(AgentLoopBase):
     ) -> None:
         """Write per-turn JSONL records to ``trajectory_log_dir``.
 
-        One file per rollout; one JSON object per turn plus a trailing summary
-        line. Best-effort: any IO error is swallowed with a warning.
+        File layout:
+        1. ``{"kind": "initial", "messages": [...]}`` — system + instance
+           user messages rendered from the vendored templates.
+        2. One JSON object per turn (``turn, text, actions, outputs,
+           returncodes, obs_text``).
+        3. Trailing ``{"summary": true, ...}`` with rollout-level fields.
+
+        Any IO error is swallowed with a warning.
         """
         if not self.trajectory_log_dir:
             return
@@ -697,6 +721,15 @@ class MiniSweAgentLoop(AgentLoopBase):
         path = Path(self.trajectory_log_dir) / fname
         try:
             with open(path, "w") as f:
+                if initial_messages:
+                    f.write(json.dumps(
+                        {
+                            "kind": "initial",
+                            "messages": initial_messages,
+                            "n_tokens": n_tokens_initial,
+                        },
+                        default=str,
+                    ) + "\n")
                 for t in turns:
                     f.write(json.dumps(t, default=str) + "\n")
                 summary = {
