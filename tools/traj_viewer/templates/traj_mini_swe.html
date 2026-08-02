@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}{{ summary.instance_id or filename }}{% endblock %}
+{% block crumbs %}
+  / <a href="{{ url_for('home') }}">runs</a>
+  / <a href="{{ url_for('run_view', run_name=run_name) }}">{{ run_name }}</a>
+  / <strong>{{ summary.instance_id or filename }}</strong>
+{% endblock %}
+{% block content %}
+
+<h1>Trajectory <code>{{ summary.instance_id or filename }}</code></h1>
+
+<div class="meta-grid">
+  <div><span class="label">request_id</span><code>{{ summary.request_id or '-' }}</code></div>
+  <div><span class="label">exit_status</span>
+    <span class="badge {{ 'ok' if (summary.reward_score or 0) > 0.5 else 'bad' }}">
+      {{ summary.exit_status or '-' }}
+    </span>
+  </div>
+  <div><span class="label">reward_score</span>{{ summary.reward_score | round2 }}</div>
+  <div><span class="label">submission_chars</span>{{ summary.submission_chars if summary.submission_chars is not none else '-' }}</div>
+</div>
+
+{% if initial_reconstructed %}
+<p class="muted" style="margin-top:12px">
+  <em>Legacy trajectory — initial system/user messages were NOT in the dump;
+  re-rendered from <code>configs/swebench_v2.yaml</code> + HF
+  <code>problem_statement</code>. Observation text also reconstructed from
+  <code>outputs</code>. Future rollouts store both directly.</em>
+</p>
+{% elif not has_initial_messages %}
+<p class="muted" style="margin-top:12px">
+  <em>Legacy trajectory — initial system/user messages not recorded and
+  template reconstruction failed (HF unavailable?); showing only
+  assistant/observation turns.</em>
+</p>
+{% endif %}
+
+<h2>Conversation</h2>
+
+{% for msg in convo %}
+  <section class="msg-turn msg-{{ msg.role }} msg-kind-{{ msg.kind }}">
+    <header class="msg-header">
+      <span class="msg-role msg-role-{{ msg.role }}">{{ msg.role|upper }}</span>
+      {% if msg.kind == 'initial' %}
+        <span class="badge info">initial</span>
+        {% if msg.reconstructed %}
+          <span class="badge muted" title="initial_messages not in dump; re-rendered from swebench_v2.yaml">approx</span>
+        {% endif %}
+      {% elif msg.kind == 'turn' %}
+        <span class="badge info">turn {{ msg.turn }}</span>
+        {% if msg.n_actions %}
+          <span class="badge ok">{{ msg.n_actions }} bash action{{ 's' if msg.n_actions != 1 else '' }}</span>
+        {% else %}
+          {% if msg.submitted %}
+            <span class="badge ok">submitted</span>
+          {% else %}
+            <span class="badge warn">no bash parsed</span>
+          {% endif %}
+        {% endif %}
+      {% elif msg.kind == 'obs' %}
+        <span class="badge info">turn {{ msg.turn }} observation</span>
+        {% if msg.n_outputs %}
+          <span class="badge">
+            {{ msg.n_outputs }} output{{ 's' if msg.n_outputs != 1 else '' }}
+            {%- if msg.returncodes %}
+              — rc=[{{ msg.returncodes | join(', ') }}]
+            {%- endif %}
+          </span>
+        {% else %}
+          <span class="badge warn">nudge (no actions last turn)</span>
+        {% endif %}
+        {% if msg.reconstructed %}
+          <span class="badge muted" title="obs_text not in dump; reconstructed from outputs">approx</span>
+        {% endif %}
+      {% endif %}
+      <span class="badge muted">
+        {{ msg.len }} chars{% if msg.n_tokens is not none %} · {{ msg.n_tokens }} tok{% if msg.n_tokens_aggregate %} (system+user){% endif %}{% endif %}
+      </span>
+    </header>
+    <pre class="msg-body">{{ msg.text_html }}</pre>
+    {% if msg.submitted and msg.final_submission %}
+      <details class="block">
+        <summary><strong>Submitted patch ({{ msg.final_submission | length }} chars)</strong></summary>
+        <pre class="submission">{{ msg.final_submission }}</pre>
+      </details>
+    {% endif %}
+  </section>
+{% endfor %}
+
+{% endblock %}

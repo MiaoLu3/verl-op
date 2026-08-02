@@ -4,30 +4,52 @@
 <h1>Runs</h1>
 <p class="muted">Scanning: <code>{{ traj_root }}</code></p>
 <p class="muted">
-  Aggregate stats (win rate, mean turns) are computed when a run is first
-  opened. Click a run to index and view it.
+  Aggregate stats (solve / win rate, mean turns) are computed when a run is
+  first opened. Click a run to index and view it.
 </p>
-<table class="grid">
+
+<table class="grid home-grid">
   <thead>
     <tr>
       <th>Run</th>
+      <th>Kind</th>
       <th class="num">Files</th>
       <th class="num">Indexed</th>
-      <th class="num">Win rate</th>
+      <th class="num">Solve / Win</th>
       <th class="num">Mean turns</th>
-      <th class="num">Mean invalid</th>
+      <th>Date</th>
+      <th>Job</th>
       <th></th>
     </tr>
   </thead>
   <tbody>
     {% for r in rows %}
-    <tr>
-      <td><a href="{{ url_for('run_view', run_name=r.name) }}">{{ r.name }}</a></td>
+    <tr class="home-row {% if r.agg %}kind-{{ r.agg.kind }}{% endif %}">
+      <td class="run-name">
+        <a href="{{ url_for('run_view', run_name=r.name) }}">{{ r.name }}</a>
+      </td>
+      <td>
+        {% if r.agg %}
+          <span class="kind-badge kind-{{ r.agg.kind }}">{{ r.agg.kind }}</span>
+        {% else %}
+          <span class="muted">-</span>
+        {% endif %}
+      </td>
       <td class="num">{{ r.file_count }}</td>
       <td class="num">{{ r.agg.count if r.agg else '-' }}</td>
-      <td class="num">{{ (r.agg.win_rate if r.agg else None) | pct }}</td>
-      <td class="num">{{ (r.agg.mean_turns if r.agg else None) | round2 }}</td>
-      <td class="num">{{ (r.agg.mean_invalid if r.agg else None) | round2 }}</td>
+      <td class="num">
+        {% if r.agg %}
+          <strong>{{ r.agg.win_rate | pct }}</strong>
+          <span class="muted">({{ r.agg.won }})</span>
+        {% else %}
+          <span class="muted">-</span>
+        {% endif %}
+      </td>
+      <td class="num">
+        {{ (r.agg.mean_turns if r.agg else None) | round2 }}
+      </td>
+      <td class="muted small">{{ r.date_display }}</td>
+      <td class="muted mono">{{ r.job_id or '' }}</td>
       <td>
         <a class="btn small" href="{{ url_for('run_view', run_name=r.name) }}">Open</a>
       </td>

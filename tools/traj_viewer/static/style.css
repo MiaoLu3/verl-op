@@ -14,6 +14,172 @@
   --action-bg: #fff4c2;
   --action-border: #e5b300;
   --code-bg: #f6f8fa;
+  --bash-marker-bg: #e6f4ea;
+  --bash-marker-fg: #1e6f3a;
+  --final-marker-bg: #ffe4ec;
+  --final-marker-fg: #a0165a;
+}
+
+/* mini_swe-specific highlights — literal markers in assistant text. */
+.bash-marker {
+  background: var(--bash-marker-bg);
+  color: var(--bash-marker-fg);
+  font-weight: 600;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.final-marker {
+  background: var(--final-marker-bg);
+  color: var(--final-marker-fg);
+  font-weight: 600;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.action-block, .output-block {
+  margin: 6px 0;
+}
+
+/* Rollout-style conversation view for mini_swe trajectories. */
+.msg-turn {
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--card);
+}
+.msg-turn.msg-user {
+  border-left: 4px solid #2b6cb0;
+}
+.msg-turn.msg-assistant {
+  border-left: 4px solid #2f855a;
+}
+.msg-turn.msg-system {
+  border-left: 4px solid #6a6a6a;
+}
+.msg-turn.msg-kind-obs {
+  background: #f7fafc;
+}
+.msg-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #f6f8fa;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.msg-role {
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #edf2f7;
+}
+.msg-role-user { color: #2b6cb0; }
+.msg-role-assistant { color: #2f855a; }
+.msg-role-system { color: #4a5568; }
+.msg-body {
+  margin: 0;
+  padding: 10px 14px;
+  background: transparent;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  max-height: 650px;
+  overflow: auto;
+}
+.submission {
+  background: var(--code-bg);
+  padding: 10px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  border-radius: 4px;
+}
+
+details.run-meta {
+  margin: 14px 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+details.run-meta summary {
+  cursor: pointer;
+}
+table.run-meta-grid {
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 13px;
+  width: 100%;
+}
+table.run-meta-grid th {
+  text-align: left;
+  padding: 4px 10px 4px 0;
+  color: var(--muted);
+  font-weight: 600;
+  width: 200px;
+}
+table.run-meta-grid td {
+  padding: 4px 16px 4px 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* Home-page run list dressings. */
+table.home-grid {
+  font-size: 13.5px;
+}
+table.home-grid thead th {
+  position: sticky;
+  top: 0;
+  background: #f6f8fa;
+  z-index: 1;
+}
+table.home-grid .run-name {
+  max-width: 520px;
+  word-break: break-all;
+}
+table.home-grid .run-name a {
+  font-weight: 600;
+}
+table.home-grid tr.home-row:hover {
+  background: #f9fafc;
+}
+span.kind-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+span.kind-badge.kind-mini_swe {
+  background: #ddeeff;
+  color: #1e3a5f;
+  border: 1px solid #8ab6de;
+}
+span.kind-badge.kind-alfworld {
+  background: #fff4c2;
+  color: #6a4e00;
+  border: 1px solid #e5b300;
+}
+table.home-grid .small {
+  font-size: 12px;
+}
+table.home-grid .mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+tr.home-row.kind-mini_swe td:first-child {
+  border-left: 3px solid #8ab6de;
+}
+tr.home-row.kind-alfworld td:first-child {
+  border-left: 3px solid #e5b300;
 }
 * { box-sizing: border-box; }
 body {

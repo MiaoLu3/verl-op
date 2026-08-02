@@ -8,20 +8,76 @@
 
 {% if agg %}
 <div class="stats">
+  <span class="muted">kind: <strong>{{ agg.kind }}</strong></span>
   <span><strong>{{ agg.count }}</strong> trajectories</span>
-  <span>win rate: <strong>{{ agg.win_rate | pct }}</strong> ({{ agg.won }} won)</span>
+  <span>{{ 'solve' if kind == 'mini_swe' else 'win' }} rate:
+    <strong>{{ agg.win_rate | pct }}</strong>
+    ({{ agg.won }} {{ 'solved' if kind == 'mini_swe' else 'won' }})</span>
   <span>mean turns: <strong>{{ agg.mean_turns | round2 }}</strong></span>
-  <span>mean invalid: <strong>{{ agg.mean_invalid | round2 }}</strong></span>
+  {% if kind == 'mini_swe' %}
+    <span>mean submission chars: <strong>{{ agg.mean_sub_chars | round2 }}</strong></span>
+  {% else %}
+    <span>mean invalid: <strong>{{ agg.mean_invalid | round2 }}</strong></span>
+  {% endif %}
   <span class="muted">indexed in {{ '%.1f' % agg.build_secs }}s</span>
 </div>
+{% endif %}
+
+{% if run_meta %}
+<details class="block run-meta" open>
+  <summary><strong>Run parameters</strong>
+    {% if run_meta.job_id %}<span class="muted">· slurm job {{ run_meta.job_id }}</span>{% endif %}
+    {% if run_meta.node %}<span class="muted">· node {{ run_meta.node }}</span>{% endif %}
+    {% if run_meta.training_wall %}<span class="muted">· training wall {{ run_meta.training_wall }}</span>{% endif %}
+  </summary>
+  <table class="run-meta-grid">
+    <tr>
+      <th>model</th><td><code>{{ run_meta.model or '-' }}</code></td>
+      <th>experiment</th><td>{{ run_meta.experiment_name or '-' }}</td>
+    </tr>
+    <tr>
+      <th>train_batch_size</th><td>{{ run_meta.train_batch_size or '-' }}</td>
+      <th>rollout_n</th><td>{{ run_meta.rollout_n or '-' }}</td>
+    </tr>
+    <tr>
+      <th>total_training_steps</th><td>{{ run_meta.total_training_steps or '-' }}</td>
+      <th>adv_estimator</th><td>{{ run_meta.adv_estimator or '-' }}</td>
+    </tr>
+    <tr>
+      <th>n_gpus_per_node</th><td>{{ run_meta.n_gpus_per_node or '-' }}</td>
+      <th>tensor_model_parallel_size</th><td>{{ run_meta.tensor_model_parallel_size or '-' }}</td>
+    </tr>
+    <tr>
+      <th>max_prompt_length</th><td>{{ run_meta.max_prompt_length or '-' }}</td>
+      <th>max_response_length</th><td>{{ run_meta.max_response_length or '-' }}</td>
+    </tr>
+    <tr>
+      <th>max_model_len</th><td>{{ run_meta.max_model_len or '-' }}</td>
+      <th>gpu_memory_utilization</th><td>{{ run_meta.gpu_memory_utilization or '-' }}</td>
+    </tr>
+    <tr>
+      <th>max_assistant_turns</th><td>{{ run_meta.max_assistant_turns or '-' }}</td>
+      <th>num_agent_workers</th><td>{{ run_meta.num_workers or '-' }}</td>
+    </tr>
+    <tr>
+      <th>learning_rate</th><td>{{ run_meta.learning_rate or '-' }}</td>
+      <th>kl_loss_coef</th><td>{{ run_meta.kl_loss_coef or '-' }}</td>
+    </tr>
+  </table>
+  {% if run_meta.slurm_log %}
+    <p class="muted" style="margin:6px 0 0 0">
+      Parsed from <code>{{ run_meta.slurm_log }}</code>
+    </p>
+  {% endif %}
+</details>
 {% endif %}
 
 <form method="get" class="filters">
   <label>Outcome:
     <select name="won" onchange="this.form.submit()">
       <option value="all" {% if won_filter == 'all' %}selected{% endif %}>All</option>
-      <option value="won" {% if won_filter == 'won' %}selected{% endif %}>Won</option>
-      <option value="lost" {% if won_filter == 'lost' %}selected{% endif %}>Lost</option>
+      <option value="won" {% if won_filter == 'won' %}selected{% endif %}>{{ 'Solved' if kind == 'mini_swe' else 'Won' }}</option>
+      <option value="lost" {% if won_filter == 'lost' %}selected{% endif %}>{{ 'Unsolved' if kind == 'mini_swe' else 'Lost' }}</option>
     </select>
   </label>
   <input type="hidden" name="sort" value="{{ sort_key }}">
@@ -37,6 +93,36 @@
   </a>
 {%- endmacro %}
 
+{% if kind == 'mini_swe' %}
+<table class="grid">
+  <thead>
+    <tr>
+      <th>{{ sort_link('instance_id', 'instance_id') }}</th>
+      <th>request_id</th>
+      <th>{{ sort_link('exit_status', 'exit_status') }}</th>
+      <th class="num">{{ sort_link('reward_score', 'reward') }}</th>
+      <th class="num">{{ sort_link('num_turns', 'num_turns') }}</th>
+      <th class="num">{{ sort_link('submission_chars', 'sub_chars') }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for e in entries %}
+    <tr class="{{ 'won' if (e.reward_score or 0) > 0.5 else 'lost' }}">
+      <td>
+        <a href="{{ url_for('traj_view', run_name=run_name, filename=e.filename) }}">
+          {{ e.instance_id or e.filename }}
+        </a>
+      </td>
+      <td class="muted">{{ (e.request_id or '')[:12] }}</td>
+      <td>{{ e.exit_status or '-' }}</td>
+      <td class="num">{{ e.reward_score | round2 }}</td>
+      <td class="num">{{ e.num_turns }}</td>
+      <td class="num">{{ e.submission_chars if e.submission_chars is not none else '-' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
 <table class="grid">
   <thead>
     <tr>
@@ -65,6 +151,7 @@
     {% endfor %}
   </tbody>
 </table>
+{% endif %}
 
 <div class="pager">
   {% if page > 1 %}
