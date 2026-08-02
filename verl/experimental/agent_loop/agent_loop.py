@@ -801,6 +801,11 @@ class AgentLoopWorker:
         multi_modal_inputs = {}
         if self.processor is None:
             return multi_modal_inputs
+        # When the agent loop produces no multi-modal data (e.g. text-only
+        # rollouts on a VLM like Qwen3.5), `multi_modal_data` is ``None``
+        # rather than ``{}``. Treat that as the no-images case.
+        if output.multi_modal_data is None:
+            return multi_modal_inputs
 
         images = output.multi_modal_data.get("images")
         videos = output.multi_modal_data.get("videos")
@@ -835,6 +840,12 @@ class AgentLoopWorker:
         """Compute position ids for multi-modal inputs."""
         if self.processor is None:
             return compute_position_id_with_mask(attention_mask)  # (1, seq_len)
+        # Text-only rollout on a VLM (e.g. Qwen3.5-4B / Qwen3-VL with no images
+        # in this trajectory) → multi_modal_inputs is empty. ``get_rope_index``
+        # in transformers>=5.3 needs ``mm_token_type_ids`` we don't have, so
+        # fall back to the plain text position ids.
+        if not multi_modal_inputs:
+            return compute_position_id_with_mask(attention_mask)
 
         multi_modal_kwargs = {
             "image_grid_thw": multi_modal_inputs.get("image_grid_thw"),
