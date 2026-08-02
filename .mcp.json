@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "slack-bot": {
+      "command": "env",
+      "args": [
+        "SLACK_STATE_DIR=/users/miaolu/.slack-bot/fleet/bots/riemann-verl",
+        "SLACK_BOT_TRANSPORT=socket_mode",
+        "/users/miaolu/.bun/bin/bun",
+        "run",
+        "/scratch/m000069-pm05/miaolu/slack-claude-bot/src/server.ts"
+      ]
+    }
+  }
+}

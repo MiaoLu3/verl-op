@@ -137,3 +137,12 @@ trajectories
 slurm-*.err
 slurm-*.out
 playground_*/
+
+# --- experimental / heavy data dirs (ignore, ship separately) ---
+teacher_rollouts/
+student_rollouts/
+sft_data/
+results/
+
+# Bot/scratchpad state
+.claude/history-import/

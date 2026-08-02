@@ -85,3 +85,7 @@ change and explain why**.
 ## Acknowledgements
 
 Adapted from the [vLLM project](https://github.com/vllm-project/vllm)'s [`AGENTS.md`](https://github.com/vllm-project/vllm/blob/main/AGENTS.md).
+
+## 前世上下文(skyline-verl-agent bot)
+
+本目录是 skylineverlagent bot 的工作根(2026-08-02 从 /scratch/m000069-pm06/miaolu/verl-agent 迁来,那是当初口误配错的路径)。bot 继承两个前世:riemann-verl-agent(wthhtw,verl-agent repo)和 skyline-verl(另一集群的 verl 实验)。历史 Slack 对话档案在 `.claude/history-import/`(先读 INDEX.md,按需读单个 thread 文件);持久记忆里有环境配置、实验结果与实时拉取旧消息的方法。skylineblvd 的 #verl-agent-history 频道有全部历史的重播版。
